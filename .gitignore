@@ -1,1 +1,28 @@
+# Gradle & Maven build caches
+.gradle/
+**/build/
+build/
+**/target/
+node_modules/
+
+# Local APKs, bundles & signing keys / credentials
 *.apk
+*.ap_
+*.aab
+*.jks
+*.keystore
+*.p12
+*.pem
+.env
+.env.*
+local.properties
+
+# IDE, OS & Windows-specific workspace files
+.project
+.classpath
+.settings/
+.vscode/
+.idea/
+*.iml
+.DS_Store
+Thumbs.db

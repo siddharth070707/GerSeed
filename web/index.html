@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>GerSeed — Interactive Botanical Germination &amp; WebAR</title>
+  <meta name="description" content="GerSeed interactive botanical germination simulation and WebXR Augmented Reality experience powered by shared Java plant growth logic and Three.js.">
+  <meta name="theme-color" content="#101A15">
+  <link rel="icon" type="image/svg+xml" href="./assets/icons/gerseed-icon.svg">
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body>
+  <div id="viewport-root" class="viewport-root">
+    <!-- Three.js WebGL / WebXR Canvas mounts here -->
+    <canvas id="ar-canvas" aria-label="GerSeed 3D and Augmented Reality plant viewport"></canvas>
+
+    <!-- HUD Overlay (also used as WebXR DOM Overlay during AR sessions) -->
+    <div id="hud-overlay" class="hud-overlay">
+      <!-- Top Status & Progress Card -->
+      <header class="hud-card top-card" aria-live="polite">
+        <div class="brand-row">
+          <div class="brand-identity">
+            <img src="./assets/icons/gerseed-icon.svg" alt="" class="brand-logo" width="24" height="24">
+            <span class="brand-name">GerSeed</span>
+            <span id="mode-badge" class="mode-badge mode-badge--checking" title="Current rendering mode">Checking XR…</span>
+          </div>
+
+          <div class="header-actions">
+            <button id="btn-cutaway" type="button" class="pill-btn" aria-pressed="false" title="Toggle translucent pot cutaway to inspect roots growing inside the soil">
+              Inspect Roots
+            </button>
+            <button id="btn-stages-drawer" type="button" class="pill-btn" aria-expanded="false" aria-controls="stages-popover" title="View 5 biological germination stages and organ progress">
+              Stages
+            </button>
+          </div>
+        </div>
+
+        <div class="status-row">
+          <h1 id="status-text" class="status-text">Initializing GerSeed Java core…</h1>
+          <span id="progress-percent-text" class="progress-percent">0%</span>
+        </div>
+
+        <div class="progress-track" role="progressbar" aria-label="Overall germination progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="germination-progress-track">
+          <div id="germination-progress-fill" class="progress-fill"></div>
+        </div>
+
+        <div class="moisture-row">
+          <span id="soil-moisture-text" class="moisture-badge moisture-badge--dry">Soil: Dry</span>
+          <span id="watering-status-text" class="watering-status">Tap the highlighted surface to place your pot</span>
+        </div>
+
+        <!-- Collapsible Botanical Stage & Organ Breakdown Popover -->
+        <section id="stages-popover" class="stages-popover" hidden aria-label="Botanical Growth Stages">
+          <div class="stages-popover-header">
+            <div>
+              <p class="stages-eyebrow">BOTANICAL TIMELINE • JAVA CORE</p>
+              <p id="stage-description-text" class="stage-description">Dormant seed resting on the surface, ready to germinate.</p>
+            </div>
+            <span id="elapsed-timer-text" class="elapsed-timer">0.0 s / 8.0 s</span>
+          </div>
+
+          <ol id="stages-list" class="stages-list"></ol>
+
+          <div class="organ-bars">
+            <div class="organ-item">
+              <div class="organ-label"><span>Root Development</span><span id="root-pct-text">0%</span></div>
+              <div class="organ-track"><div id="root-progress-fill" class="organ-fill organ-fill--root"></div></div>
+            </div>
+            <div class="organ-item">
+              <div class="organ-label"><span>Shoot &amp; Stem</span><span id="stem-pct-text">0%</span></div>
+              <div class="organ-track"><div id="stem-progress-fill" class="organ-fill organ-fill--stem"></div></div>
+            </div>
+            <div class="organ-item">
+              <div class="organ-label"><span>Leaf Unfolding</span><span id="leaf-pct-text">0%</span></div>
+              <div class="organ-track"><div id="leaf-progress-fill" class="organ-fill organ-fill--leaf"></div></div>
+            </div>
+          </div>
+        </section>
+      </header>
+
+      <!-- Center Placement / Mode Hint Banner (disappears once pot is placed) -->
+      <div id="placement-callout" class="placement-callout">
+        <p id="placement-callout-text" class="placement-callout-text">
+          Click or tap the glowing table surface to place your terracotta pot.
+        </p>
+        <div class="placement-callout-actions">
+          <button id="btn-quick-place" type="button" class="quick-place-btn">
+            Place Pot at Center
+          </button>
+          <button id="btn-enter-ar" type="button" class="ar-launch-btn" hidden>
+            Enter WebXR AR
+          </button>
+        </div>
+        <p id="xr-capability-note" class="xr-capability-note"></p>
+      </div>
+
+      <!-- Bottom Action Dock (mirrors Android activity_main.xml two-row layout) -->
+      <footer class="hud-card bottom-dock" aria-label="Germination and Watering Controls">
+        <div class="dock-row dock-row--primary">
+          <button id="btn-start-germination" type="button" class="action-btn action-btn--start" disabled>
+            Start Germination
+          </button>
+          <button id="btn-pause" type="button" class="action-btn action-btn--pause" disabled>
+            Pause
+          </button>
+          <button id="btn-resume" type="button" class="action-btn action-btn--resume" disabled>
+            Resume
+          </button>
+        </div>
+
+        <div class="dock-row dock-row--secondary">
+          <button id="btn-water-plant" type="button" class="action-btn action-btn--water" disabled>
+            Water Plant
+          </button>
+          <button id="btn-restart" type="button" class="action-btn action-btn--restart" disabled>
+            Restart
+          </button>
+          <button id="btn-xr-toggle" type="button" class="action-btn action-btn--ar" hidden>
+            Enter AR
+          </button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Import map for Three.js ES modules (pinned stable version, works under any subpath like /GerSeed/) -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <!-- Compiled pure-Java core (PlantGrowthService, GrowthStageManager, SoilMoistureManager, WebWateringSimulation, WebProceduralMeshes) -->
+  <script src="./js/gerseed-java-core.js"></script>
+  <!-- Browser WebXR / Three.js application entrypoint -->
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

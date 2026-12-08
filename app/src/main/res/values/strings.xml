@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GerSeed</string>
+    <string name="status_searching_surface">Move phone slowly over a flat surface</string>
+    <string name="status_surface_detected">Flat surface detected — tap to place pot</string>
+    <string name="status_seed_placed">Stage: Seed</string>
+    <string name="status_stage_root">Stage: Root Development</string>
+    <string name="status_stage_shoot">Stage: Shoot Emergence</string>
+    <string name="status_stage_small_plant">Stage: Small Plant</string>
+    <string name="status_stage_leaf">Stage: Leaf Development</string>
+    <string name="status_stage_paused">Stage: Paused</string>
+    <string name="status_stage_complete">Stage: Leaf Development (Complete)</string>
+    <string name="status_tracking_paused">Tracking paused — move phone slowly</string>
+    <string name="status_camera_required">Camera permission is required for AR</string>
+    <string name="status_arcore_unavailable">ARCore is not available on this device</string>
+
+    <string name="watering_hint_place">Tap a highlighted surface to place your pot</string>
+    <string name="watering_ready">Tap Water Plant to water</string>
+    <string name="watering_active">Watering plant...</string>
+    <string name="watering_complete">Watering Complete</string>
+    <string name="soil_moisture_format">Soil: %1$s</string>
+
+    <string name="btn_start_germination">Start Germination</string>
+    <string name="btn_pause">Pause</string>
+    <string name="btn_resume">Resume</string>
+    <string name="btn_water_plant">Water Plant</string>
+    <string name="btn_restart">Restart</string>
+</resources>

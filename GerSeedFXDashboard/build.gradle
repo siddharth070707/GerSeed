@@ -1,0 +1,44 @@
+plugins {
+    id 'application'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+repositories {
+    mavenLocal()
+    mavenCentral()
+}
+
+def osName = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+def osArch = System.getProperty('os.arch').toLowerCase(Locale.ROOT)
+def jfxPlatform = osName.contains('win') ? 'win'
+        : osName.contains('mac') ? (osArch.contains('aarch64') || osArch.contains('arm64') ? 'mac-aarch64' : 'mac')
+        : (osArch.contains('aarch64') || osArch.contains('arm64') ? 'linux-aarch64' : 'linux')
+
+dependencies {
+    implementation "org.openjfx:javafx-base:21.0.5:${jfxPlatform}"
+    implementation "org.openjfx:javafx-graphics:21.0.5:${jfxPlatform}"
+    implementation "org.openjfx:javafx-controls:21.0.5:${jfxPlatform}"
+}
+
+sourceSets {
+    main {
+        java {
+            srcDir 'src/main/java'
+            srcDir '../app/src/main/java'
+            include 'com/gerseed/fx/**'
+            include 'com/gerseed/ar/logic/**'
+        }
+    }
+}
+
+application {
+    mainClass = 'com.gerseed.fx.Launcher'
+}
