@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GerSeed — Printable AR Marker (Hiro)</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/icons/gerseed-icon.svg">
+  <style>
+    :root {
+      color-scheme: light;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #f3f6f4;
+      color: #16241d;
+      display: flex;
+      justify-content: center;
+    }
+    .sheet {
+      width: min(100%, 720px);
+      background: #ffffff;
+      border: 1px solid #d5e0d9;
+      border-radius: 18px;
+      padding: 28px;
+      box-shadow: 0 12px 32px rgba(16, 26, 21, 0.08);
+    }
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      border-bottom: 1px solid #e4ece7;
+      padding-bottom: 16px;
+      margin-bottom: 20px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 1.25rem;
+    }
+    .actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      appearance: none;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 16px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn-primary {
+      background: #2e7d32;
+      color: #ffffff;
+    }
+    .btn-secondary {
+      background: #e8f1eb;
+      color: #16241d;
+    }
+    .marker-frame {
+      margin: 20px auto;
+      padding: 28px;
+      border: 2px dashed #9cb5a4;
+      border-radius: 14px;
+      background: #ffffff;
+      width: fit-content;
+      text-align: center;
+    }
+    .marker-frame img {
+      display: block;
+      width: min(64vw, 320px);
+      height: auto;
+      image-rendering: pixelated;
+    }
+    .marker-caption {
+      margin: 12px 0 0;
+      font-size: 0.85rem;
+      color: #4b6154;
+      font-weight: 600;
+    }
+    .tips {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      margin-top: 20px;
+    }
+    .tip-card {
+      background: #f7faf8;
+      border: 1px solid #e1ebe4;
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .tip-card h2 {
+      margin: 0 0 6px;
+      font-size: 0.92rem;
+      color: #1f4d2b;
+    }
+    .tip-card p {
+      margin: 0;
+      font-size: 0.84rem;
+      line-height: 1.45;
+      color: #3d5245;
+    }
+    @media print {
+      body {
+        background: #ffffff;
+        padding: 0;
+      }
+      .sheet {
+        box-shadow: none;
+        border: none;
+        width: 100%;
+      }
+      .no-print {
+        display: none !important;
+      }
+      .marker-frame {
+        border: 1px solid #cccccc;
+      }
+      .marker-frame img {
+        width: 90mm;
+        height: 90mm;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="sheet">
+    <div class="top-bar">
+      <div class="brand">
+        <img src="./assets/icons/gerseed-icon.svg" alt="" width="32" height="32">
+        <div>
+          <h1>GerSeed AR Marker (Hiro Pattern)</h1>
+        </div>
+      </div>
+      <div class="actions no-print">
+        <button type="button" class="btn btn-primary" onclick="window.print()">Print Marker</button>
+        <a class="btn btn-secondary" href="./assets/ar/hiro.png" download="gerseed-hiro-marker.png">Download PNG</a>
+        <a class="btn btn-secondary" href="./">Back to GerSeed AR</a>
+      </div>
+    </div>
+
+    <div class="marker-frame">
+      <img src="./assets/ar/hiro.png" alt="Printable Hiro AR tracking marker">
+      <p class="marker-caption">Keep the full white border around the black square visible to your camera.</p>
+    </div>
+
+    <section class="tips no-print" aria-label="Tracking Tips">
+      <div class="tip-card">
+        <h2>1. Print or Display Flat</h2>
+        <p>Print this page on white paper or open it on a second phone/tablet screen with medium brightness to avoid glare.</p>
+      </div>
+      <div class="tip-card">
+        <h2>2. Good Lighting &amp; Distance</h2>
+        <p>Hold the marker 25–60 cm from your laptop webcam or mobile camera in even lighting with all four black corners unobstructed.</p>
+      </div>
+      <div class="tip-card">
+        <h2>3. Live 3D Pose Tracking</h2>
+        <p>GerSeed uses AR.js + ARToolKit pattern tracking (`patt.hiro`) to lock the 3D terracotta pot, roots, stem, leaves, and watering can onto the marker.</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

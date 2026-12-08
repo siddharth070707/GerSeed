@@ -36,10 +36,14 @@ jobs:
       - name: Verify relative paths & generated TeaVM bundle
         run: |
           test -f web/index.html
+          test -f web/marker.html
+          test -f web/assets/ar/camera_para.dat
+          test -f web/assets/ar/patt.hiro
+          test -f web/assets/ar/hiro.png
           test -f web/js/gerseed-java-core.js
           test -s web/js/gerseed-java-core.js
-          ! grep -rn 'src="/' web/index.html
-          ! grep -rn 'href="/' web/index.html
+          ! grep -rn 'src="/' web/index.html web/marker.html
+          ! grep -rn 'href="/' web/index.html web/marker.html
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5

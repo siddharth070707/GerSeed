@@ -3,34 +3,67 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>GerSeed — Interactive Botanical Germination &amp; WebAR</title>
-  <meta name="description" content="GerSeed interactive botanical germination simulation and WebXR Augmented Reality experience powered by shared Java plant growth logic and Three.js.">
+  <title>GerSeed — Marker-Tracked &amp; WebXR Plant AR</title>
+  <meta name="description" content="GerSeed interactive botanical germination in Marker-Tracked Camera AR (AR.js + getUserMedia), WebXR Surface AR, and 3D Studio Preview powered by Java via TeaVM and Three.js.">
   <meta name="theme-color" content="#101A15">
   <link rel="icon" type="image/svg+xml" href="./assets/icons/gerseed-icon.svg">
   <link rel="stylesheet" href="./css/styles.css">
 </head>
 <body>
   <div id="viewport-root" class="viewport-root">
-    <!-- Three.js WebGL / WebXR Canvas mounts here -->
-    <canvas id="ar-canvas" aria-label="GerSeed 3D and Augmented Reality plant viewport"></canvas>
+    <!-- Camera video + Three.js WebGL/WebXR canvas share identical alignment inside #camera-stage -->
+    <div id="camera-stage" class="camera-stage">
+      <video id="ar-camera-video" class="ar-camera-video" playsinline muted autoplay hidden></video>
+      <canvas id="ar-canvas" aria-label="GerSeed Augmented Reality and 3D plant viewport"></canvas>
+    </div>
 
-    <!-- HUD Overlay (also used as WebXR DOM Overlay during AR sessions) -->
+    <!-- HUD Overlay (also serves as WebXR DOM Overlay during immersive-ar sessions) -->
     <div id="hud-overlay" class="hud-overlay">
-      <!-- Top Status & Progress Card -->
+      <!-- Top Status, Mode Switcher & Progress Card -->
       <header class="hud-card top-card" aria-live="polite">
         <div class="brand-row">
           <div class="brand-identity">
             <img src="./assets/icons/gerseed-icon.svg" alt="" class="brand-logo" width="24" height="24">
             <span class="brand-name">GerSeed</span>
-            <span id="mode-badge" class="mode-badge mode-badge--checking" title="Current rendering mode">Checking XR…</span>
+            <span id="mode-badge" class="mode-badge mode-badge--marker" title="Active mode">Marker AR</span>
           </div>
 
           <div class="header-actions">
-            <button id="btn-cutaway" type="button" class="pill-btn" aria-pressed="false" title="Toggle translucent pot cutaway to inspect roots growing inside the soil">
+            <button id="btn-marker-guide" type="button" class="pill-btn" aria-expanded="false" aria-controls="marker-guide-modal" title="Printable Hiro marker and AR mode instructions">
+              Marker Guide
+            </button>
+            <button id="btn-cutaway" type="button" class="pill-btn" aria-pressed="false" title="Toggle translucent pot cutaway to inspect roots inside the soil">
               Inspect Roots
             </button>
             <button id="btn-stages-drawer" type="button" class="pill-btn" aria-expanded="false" aria-controls="stages-popover" title="View 5 biological germination stages and organ progress">
               Stages
+            </button>
+          </div>
+        </div>
+
+        <!-- Explicit Mode Switcher: Marker AR (primary) | WebXR AR | 3D Preview (optional) -->
+        <nav class="mode-switcher" aria-label="AR and 3D Mode Selection">
+          <button id="btn-mode-marker" type="button" class="mode-tab is-active" aria-pressed="true">
+            Camera Marker AR
+          </button>
+          <button id="btn-mode-webxr" type="button" class="mode-tab" aria-pressed="false">
+            WebXR Surface AR
+          </button>
+          <button id="btn-mode-preview" type="button" class="mode-tab" aria-pressed="false">
+            3D Preview (No AR)
+          </button>
+        </nav>
+
+        <!-- Camera Toolbar (active in Camera Marker AR mode) -->
+        <div id="camera-toolbar" class="camera-toolbar">
+          <span id="marker-lock-pill" class="lock-pill lock-pill--searching">Searching Hiro Marker</span>
+          <div class="camera-toolbar-controls">
+            <select id="camera-device-select" class="camera-select" aria-label="Select camera" hidden></select>
+            <button id="btn-switch-camera" type="button" class="mini-btn" title="Switch front/rear camera">
+              Switch Cam
+            </button>
+            <button id="btn-mirror-camera" type="button" class="mini-btn" aria-pressed="false" title="Mirror webcam preview horizontally">
+              Mirror
             </button>
           </div>
         </div>
@@ -46,7 +79,7 @@
 
         <div class="moisture-row">
           <span id="soil-moisture-text" class="moisture-badge moisture-badge--dry">Soil: Dry</span>
-          <span id="watering-status-text" class="watering-status">Tap the highlighted surface to place your pot</span>
+          <span id="watering-status-text" class="watering-status">Aim camera at Hiro marker</span>
         </div>
 
         <!-- Collapsible Botanical Stage & Organ Breakdown Popover -->
@@ -78,19 +111,35 @@
         </section>
       </header>
 
-      <!-- Center Placement / Mode Hint Banner (disappears once pot is placed) -->
+      <!-- Center Placement / Camera Permission / Marker Prompt Callout -->
       <div id="placement-callout" class="placement-callout">
+        <div id="callout-marker-thumb" class="callout-marker-preview" hidden>
+          <img src="./assets/ar/hiro.png" alt="Hiro AR marker" width="52" height="52">
+          <div>
+            <strong>Point camera at the Hiro marker</strong>
+            <span>Keep all four black corners visible in good light.</span>
+          </div>
+        </div>
+
         <p id="placement-callout-text" class="placement-callout-text">
-          Click or tap the glowing table surface to place your terracotta pot.
+          Starting camera for Marker-Tracked AR…
         </p>
+
         <div class="placement-callout-actions">
-          <button id="btn-quick-place" type="button" class="quick-place-btn">
+          <button id="btn-enable-camera" type="button" class="quick-place-btn" hidden>
+            Enable Camera AR
+          </button>
+          <button id="btn-quick-place" type="button" class="quick-place-btn" hidden>
             Place Pot at Center
           </button>
-          <button id="btn-enter-ar" type="button" class="ar-launch-btn" hidden>
-            Enter WebXR AR
+          <a id="link-print-marker" href="./marker.html" target="_blank" rel="noopener" class="secondary-callout-link">
+            Printable Marker
+          </a>
+          <button id="btn-fallback-preview" type="button" class="secondary-callout-btn">
+            Optional 3D Preview
           </button>
         </div>
+
         <p id="xr-capability-note" class="xr-capability-note"></p>
       </div>
 
@@ -115,27 +164,60 @@
           <button id="btn-restart" type="button" class="action-btn action-btn--restart" disabled>
             Restart
           </button>
-          <button id="btn-xr-toggle" type="button" class="action-btn action-btn--ar" hidden>
-            Enter AR
-          </button>
         </div>
       </footer>
     </div>
+
+    <!-- Printable Marker & Mode Distinction Modal -->
+    <div id="marker-guide-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="marker-modal-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="marker-modal-title">AR Marker &amp; Tracking Guide</h2>
+          <button id="btn-close-marker-modal" type="button" class="pill-btn" aria-label="Close marker guide">Close</button>
+        </div>
+
+        <div class="modal-marker-hero">
+          <img src="./assets/ar/hiro.png" alt="Printable Hiro AR tracking marker" width="140" height="140">
+          <div class="modal-marker-info">
+            <p><strong>How to use Camera Marker AR:</strong></p>
+            <ol>
+              <li>Print the Hiro marker or open it on another phone/tablet screen.</li>
+              <li>Allow camera access (`getUserMedia`) and aim at the marker from 25–60 cm.</li>
+              <li>The 3D pot locks onto the marker pose—start germination or water the plant!</li>
+            </ol>
+            <div class="modal-marker-links">
+              <a href="./marker.html" target="_blank" rel="noopener" class="quick-place-btn">Open Print Sheet</a>
+              <a href="./assets/ar/hiro.png" download="gerseed-hiro-marker.png" class="secondary-callout-link">Download PNG</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="mode-comparison">
+          <h3>Tracking Modes in GerSeed</h3>
+          <ul>
+            <li><strong>Camera Marker AR (AR.js + getUserMedia):</strong> Tracks the physical Hiro marker in 3D space over your live laptop webcam or phone camera.</li>
+            <li><strong>WebXR Surface AR (immersive-ar + hit-test):</strong> Markerless horizontal plane tracking on WebXR-supported mobile browsers (e.g., Chrome on Android with ARCore).</li>
+            <li><strong>3D Preview (Optional):</strong> Interactive Three.js OrbitControls preview without a camera—explicitly non-AR.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
   </div>
 
-  <!-- Import map for Three.js ES modules (pinned stable version, works under any subpath like /GerSeed/) -->
+  <!-- Import map for Three.js & AR.js ES modules (relative paths work under /GerSeed/ and locally) -->
   <script type="importmap">
     {
       "imports": {
         "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+        "ar-threex": "https://cdn.jsdelivr.net/npm/@ar-js-org/ar.js@3.4.7/three.js/build/ar-threex.mjs"
       }
     }
   </script>
 
   <!-- Compiled pure-Java core (PlantGrowthService, GrowthStageManager, SoilMoistureManager, WebWateringSimulation, WebProceduralMeshes) -->
   <script src="./js/gerseed-java-core.js"></script>
-  <!-- Browser WebXR / Three.js application entrypoint -->
+  <!-- Browser WebAR / Three.js application entrypoint -->
   <script type="module" src="./js/app.js"></script>
 </body>
 </html>

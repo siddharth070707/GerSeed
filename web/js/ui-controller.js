@@ -1,13 +1,13 @@
 /**
- * GerSeed HUD & Accessibility Controller (`ui-controller.js`)
+ * GerSeed HUD, Mode Switcher & Camera Controls Controller (`ui-controller.js`)
  * ---------------------------------------------------------------------------
  * Why JavaScript is required here:
- * DOM manipulation, ARIA attributes, WebXR DOM Overlay controls, and
- * responsive browser event wiring run in the browser DOM layer.
+ * Manages DOM bindings, ARIA accessibility states, mode tabs (`Camera Marker AR`,
+ * `WebXR Surface AR`, `3D Preview (No AR)`), camera device selector, printable
+ * Hiro marker modal, and WebXR DOM Overlay controls.
  *
- * All status rules, growth stage names/descriptions, organ progress values,
- * button enablement predicates (`canStart`, `canPause`, `canResume`, `canRestart`),
- * and soil moisture states come directly from the TeaVM-compiled Java snapshot.
+ * All botanical stages, growth timers, button enablement rules, and soil moisture
+ * states come directly from the TeaVM-compiled Java snapshot.
  */
 
 export class UiController {
@@ -15,6 +15,16 @@ export class UiController {
     this.handlers = handlers;
 
     this.modeBadge = document.getElementById('mode-badge');
+    this.btnModeMarker = document.getElementById('btn-mode-marker');
+    this.btnModeWebxr = document.getElementById('btn-mode-webxr');
+    this.btnModePreview = document.getElementById('btn-mode-preview');
+
+    this.cameraToolbar = document.getElementById('camera-toolbar');
+    this.markerLockPill = document.getElementById('marker-lock-pill');
+    this.cameraDeviceSelect = document.getElementById('camera-device-select');
+    this.btnSwitchCamera = document.getElementById('btn-switch-camera');
+    this.btnMirrorCamera = document.getElementById('btn-mirror-camera');
+
     this.statusText = document.getElementById('status-text');
     this.progressPercentText = document.getElementById('progress-percent-text');
     this.progressTrack = document.getElementById('germination-progress-track');
@@ -36,18 +46,23 @@ export class UiController {
     this.leafProgressFill = document.getElementById('leaf-progress-fill');
 
     this.placementCallout = document.getElementById('placement-callout');
+    this.calloutMarkerThumb = document.getElementById('callout-marker-thumb');
     this.placementCalloutText = document.getElementById('placement-callout-text');
+    this.btnEnableCamera = document.getElementById('btn-enable-camera');
     this.quickPlaceBtn = document.getElementById('btn-quick-place');
-    this.enterArCalloutBtn = document.getElementById('btn-enter-ar');
+    this.linkPrintMarker = document.getElementById('link-print-marker');
+    this.btnFallbackPreview = document.getElementById('btn-fallback-preview');
     this.xrCapabilityNote = document.getElementById('xr-capability-note');
+
+    this.markerGuideModal = document.getElementById('marker-guide-modal');
+    this.btnMarkerGuide = document.getElementById('btn-marker-guide');
+    this.btnCloseMarkerModal = document.getElementById('btn-close-marker-modal');
 
     this.startBtn = document.getElementById('btn-start-germination');
     this.pauseBtn = document.getElementById('btn-pause');
     this.resumeBtn = document.getElementById('btn-resume');
     this.waterBtn = document.getElementById('btn-water-plant');
     this.restartBtn = document.getElementById('btn-restart');
-    this.xrToggleBtn = document.getElementById('btn-xr-toggle');
-    this.secondaryRow = this.waterBtn.closest('.dock-row--secondary');
 
     this.stageNodes = [];
     this._bindEvents();
@@ -60,8 +75,24 @@ export class UiController {
     this.waterBtn.addEventListener('click', () => this.handlers.onWater());
     this.restartBtn.addEventListener('click', () => this.handlers.onRestart());
     this.quickPlaceBtn.addEventListener('click', () => this.handlers.onQuickPlace());
-    this.enterArCalloutBtn.addEventListener('click', () => this.handlers.onToggleAr());
-    this.xrToggleBtn.addEventListener('click', () => this.handlers.onToggleAr());
+
+    this.btnModeMarker.addEventListener('click', () => this.handlers.onSelectMode('marker'));
+    this.btnModeWebxr.addEventListener('click', () => this.handlers.onSelectMode('webxr'));
+    this.btnModePreview.addEventListener('click', () => this.handlers.onSelectMode('preview'));
+    this.btnFallbackPreview.addEventListener('click', () => this.handlers.onSelectMode('preview'));
+    this.btnEnableCamera.addEventListener('click', () => this.handlers.onRetryCamera());
+
+    this.btnSwitchCamera.addEventListener('click', () => this.handlers.onSwitchCamera());
+    this.cameraDeviceSelect.addEventListener('change', (ev) => {
+      if (ev.target.value) {
+        this.handlers.onSelectCameraDevice(ev.target.value);
+      }
+    });
+    this.btnMirrorCamera.addEventListener('click', () => {
+      const next = this.btnMirrorCamera.getAttribute('aria-pressed') !== 'true';
+      this.btnMirrorCamera.setAttribute('aria-pressed', String(next));
+      this.handlers.onToggleMirror(next);
+    });
 
     this.cutawayBtn.addEventListener('click', () => {
       const next = this.cutawayBtn.getAttribute('aria-pressed') !== 'true';
@@ -74,41 +105,88 @@ export class UiController {
       this.stagesDrawerBtn.setAttribute('aria-expanded', String(!expanded));
       this.stagesPopover.hidden = expanded;
     });
+
+    const toggleMarkerModal = (open) => {
+      this.markerGuideModal.hidden = !open;
+      this.btnMarkerGuide.setAttribute('aria-expanded', String(open));
+    };
+    this.btnMarkerGuide.addEventListener('click', () => toggleMarkerModal(this.markerGuideModal.hidden));
+    this.btnCloseMarkerModal.addEventListener('click', () => toggleMarkerModal(false));
+    this.markerGuideModal.addEventListener('click', (ev) => {
+      if (ev.target === this.markerGuideModal) toggleMarkerModal(false);
+    });
   }
 
-  setXrCapability({ supported, reason, active }) {
-    if (active) {
+  setModeState({ mode, webxrSupported, webxrReason, cameraStatus }) {
+    this.btnModeMarker.classList.toggle('is-active', mode === 'marker');
+    this.btnModeMarker.setAttribute('aria-pressed', String(mode === 'marker'));
+
+    this.btnModeWebxr.classList.toggle('is-active', mode === 'webxr');
+    this.btnModeWebxr.setAttribute('aria-pressed', String(mode === 'webxr'));
+    this.btnModeWebxr.disabled = !webxrSupported && mode !== 'webxr';
+    this.btnModeWebxr.textContent = webxrSupported ? 'WebXR Surface AR' : 'WebXR (Unsupported)';
+    this.btnModeWebxr.title = webxrReason;
+
+    this.btnModePreview.classList.toggle('is-active', mode === 'preview');
+    this.btnModePreview.setAttribute('aria-pressed', String(mode === 'preview'));
+
+    this.cameraToolbar.hidden = mode !== 'marker';
+
+    if (mode === 'marker') {
+      this.modeBadge.className = 'mode-badge mode-badge--marker';
+      this.modeBadge.textContent = 'Marker AR • Camera';
+      this.modeBadge.title = 'Marker-tracked Augmented Reality using getUserMedia + AR.js Hiro tracking';
+    } else if (mode === 'webxr') {
       this.modeBadge.className = 'mode-badge mode-badge--ar';
-      this.modeBadge.textContent = 'WebXR AR';
-      this.modeBadge.title = 'Live surface-tracked WebXR Augmented Reality session';
-      this.quickPlaceBtn.hidden = true;
-      this.enterArCalloutBtn.hidden = true;
-      this.xrToggleBtn.hidden = false;
-      this.xrToggleBtn.textContent = 'Exit AR';
-      this.secondaryRow.classList.add('has-ar');
-      this.xrCapabilityNote.textContent = 'Surface-tracked WebXR AR active.';
-      return;
-    }
-
-    this.modeBadge.className = 'mode-badge mode-badge--fallback';
-    this.modeBadge.textContent = supported ? '3D Studio • AR Ready' : 'Interactive 3D Fallback';
-    this.modeBadge.title = reason;
-    this.quickPlaceBtn.hidden = false;
-
-    if (supported) {
-      this.enterArCalloutBtn.hidden = false;
-      this.xrToggleBtn.hidden = false;
-      this.xrToggleBtn.textContent = 'Enter AR';
-      this.secondaryRow.classList.add('has-ar');
+      this.modeBadge.textContent = 'WebXR AR • Surface';
+      this.modeBadge.title = 'Markerless surface-tracked WebXR Augmented Reality session';
     } else {
-      this.enterArCalloutBtn.hidden = true;
-      this.xrToggleBtn.hidden = true;
-      this.secondaryRow.classList.remove('has-ar');
+      this.modeBadge.className = 'mode-badge mode-badge--fallback';
+      this.modeBadge.textContent = '3D Preview (No AR)';
+      this.modeBadge.title = 'Optional camera-free 3D preview with OrbitControls (not AR)';
     }
-    this.xrCapabilityNote.textContent = reason;
+
+    if (cameraStatus) {
+      this._syncCameraToolbar(cameraStatus);
+    }
+    this.xrCapabilityNote.textContent = webxrReason;
   }
 
-  syncSnapshot(snapshot, { arActive, arSurfaceDetected }) {
+  _syncCameraToolbar(cameraStatus) {
+    if (cameraStatus.error) {
+      this.markerLockPill.className = 'lock-pill lock-pill--searching';
+      this.markerLockPill.textContent = 'Camera Unavailable';
+    } else if (!cameraStatus.active) {
+      this.markerLockPill.className = 'lock-pill lock-pill--searching';
+      this.markerLockPill.textContent = 'Awaiting Camera';
+    } else if (cameraStatus.markerVisible) {
+      this.markerLockPill.className = 'lock-pill lock-pill--locked';
+      this.markerLockPill.textContent = 'Hiro Marker Locked';
+    } else {
+      this.markerLockPill.className = 'lock-pill lock-pill--searching';
+      this.markerLockPill.textContent = 'Searching Hiro Marker';
+    }
+
+    const devices = cameraStatus.devices || [];
+    if (devices.length >= 2) {
+      this.cameraDeviceSelect.hidden = false;
+      this.cameraDeviceSelect.innerHTML = '';
+      devices.forEach((dev, index) => {
+        const opt = document.createElement('option');
+        opt.value = dev.deviceId;
+        opt.textContent = dev.label || `Camera ${index + 1}`;
+        opt.selected = dev.deviceId === cameraStatus.activeDeviceId;
+        this.cameraDeviceSelect.appendChild(opt);
+      });
+    } else {
+      this.cameraDeviceSelect.hidden = true;
+    }
+
+    this.btnMirrorCamera.setAttribute('aria-pressed', String(Boolean(cameraStatus.mirrored)));
+    this.btnSwitchCamera.disabled = !cameraStatus.active;
+  }
+
+  syncSnapshot(snapshot, { mode, arSurfaceDetected, cameraStatus }) {
     this._ensureStagesBuilt(snapshot.stages);
 
     const pct = Math.round(snapshot.overallProgress * 100);
@@ -116,30 +194,12 @@ export class UiController {
     this.progressFill.style.width = `${pct}%`;
     this.progressTrack.setAttribute('aria-valuenow', String(pct));
 
-    // Status message matching Android strings.xml
-    if (!snapshot.seedPlaced) {
-      if (arActive) {
-        this.statusText.textContent = arSurfaceDetected
-          ? 'Flat surface detected — tap to place pot'
-          : 'Move device slowly over a flat surface';
-      } else {
-        this.statusText.textContent = 'Tap surface to place pot';
-      }
-      this.placementCallout.hidden = false;
-      this.placementCalloutText.textContent = arActive
-        ? arSurfaceDetected
-          ? 'Surface detected! Tap the sage reticle to anchor your terracotta pot.'
-          : 'Point your camera at a well-lit floor, desk, or tabletop.'
-        : 'Click or tap the highlighted surface (or press Place Pot) to begin.';
+    if (mode === 'marker') {
+      this._syncMarkerModeCalloutAndStatus(snapshot, cameraStatus);
+    } else if (mode === 'webxr') {
+      this._syncWebXrModeCalloutAndStatus(snapshot, arSurfaceDetected);
     } else {
-      this.placementCallout.hidden = true;
-      if (snapshot.lifecycleStatus === 'PAUSED') {
-        this.statusText.textContent = 'Stage: Paused';
-      } else if (snapshot.lifecycleStatus === 'COMPLETED') {
-        this.statusText.textContent = 'Stage: Leaf Development (Complete)';
-      } else {
-        this.statusText.textContent = `Stage: ${snapshot.stageName}`;
-      }
+      this._syncPreviewModeCalloutAndStatus(snapshot);
     }
 
     // Soil moisture & watering status
@@ -148,9 +208,15 @@ export class UiController {
     this.soilMoistureText.className = `moisture-badge moisture-badge--${moistureLabel.toLowerCase()}`;
 
     if (!snapshot.seedPlaced) {
-      this.wateringStatusText.textContent = arActive
-        ? 'Tap a highlighted surface to place your pot'
-        : 'Tap surface to place your pot';
+      if (mode === 'marker') {
+        this.wateringStatusText.textContent = cameraStatus?.active
+          ? 'Show Hiro marker to place pot'
+          : 'Enable camera to begin Marker AR';
+      } else if (mode === 'webxr') {
+        this.wateringStatusText.textContent = 'Tap a highlighted surface to place your pot';
+      } else {
+        this.wateringStatusText.textContent = 'Tap surface to place your pot';
+      }
     } else if (snapshot.wateringActive) {
       this.wateringStatusText.textContent = 'Watering plant...';
     } else if (snapshot.wateringComplete) {
@@ -194,6 +260,98 @@ export class UiController {
     this.resumeBtn.disabled = !snapshot.canResume;
     this.waterBtn.disabled = !snapshot.seedPlaced || snapshot.wateringActive;
     this.restartBtn.disabled = !snapshot.seedPlaced;
+  }
+
+  _syncMarkerModeCalloutAndStatus(snapshot, cameraStatus) {
+    this.quickPlaceBtn.hidden = true;
+    this.linkPrintMarker.hidden = false;
+    this.btnFallbackPreview.hidden = false;
+
+    if (cameraStatus?.error) {
+      this.statusText.textContent = 'Camera permission or device required';
+      this.placementCallout.hidden = false;
+      this.calloutMarkerThumb.hidden = true;
+      this.btnEnableCamera.hidden = false;
+      this.btnEnableCamera.textContent = 'Retry Camera';
+      this.placementCalloutText.textContent = cameraStatus.error;
+      return;
+    }
+
+    if (!cameraStatus?.active) {
+      this.statusText.textContent = 'Allow camera access for Marker AR';
+      this.placementCallout.hidden = false;
+      this.calloutMarkerThumb.hidden = false;
+      this.btnEnableCamera.hidden = false;
+      this.btnEnableCamera.textContent = 'Enable Camera AR';
+      this.placementCalloutText.textContent =
+        'GerSeed uses your webcam or mobile camera with AR.js Hiro marker tracking—not an unanchored overlay.';
+      return;
+    }
+
+    this.btnEnableCamera.hidden = true;
+
+    if (!snapshot.seedPlaced || !cameraStatus.markerVisible) {
+      this.statusText.textContent = snapshot.seedPlaced
+        ? 'Marker lost — aim camera back at Hiro marker'
+        : 'Point camera at the Hiro marker';
+      this.placementCallout.hidden = snapshot.seedPlaced;
+      this.calloutMarkerThumb.hidden = false;
+      this.placementCalloutText.textContent =
+        'Hold a printed Hiro marker (or open Printable Marker on a second screen) 25–60 cm from your camera.';
+      return;
+    }
+
+    this.placementCallout.hidden = true;
+    this.statusText.textContent = this._formatStageTitle(snapshot);
+  }
+
+  _syncWebXrModeCalloutAndStatus(snapshot, arSurfaceDetected) {
+    this.calloutMarkerThumb.hidden = true;
+    this.btnEnableCamera.hidden = true;
+    this.quickPlaceBtn.hidden = true;
+    this.linkPrintMarker.hidden = true;
+    this.btnFallbackPreview.hidden = true;
+
+    if (!snapshot.seedPlaced) {
+      this.statusText.textContent = arSurfaceDetected
+        ? 'Flat surface detected — tap to place pot'
+        : 'Move device slowly over a flat surface';
+      this.placementCallout.hidden = false;
+      this.placementCalloutText.textContent = arSurfaceDetected
+        ? 'Surface detected! Tap the sage reticle to anchor your terracotta pot.'
+        : 'Point your camera at a well-lit floor, desk, or tabletop.';
+    } else {
+      this.placementCallout.hidden = true;
+      this.statusText.textContent = this._formatStageTitle(snapshot);
+    }
+  }
+
+  _syncPreviewModeCalloutAndStatus(snapshot) {
+    this.calloutMarkerThumb.hidden = true;
+    this.btnEnableCamera.hidden = true;
+    this.linkPrintMarker.hidden = true;
+    this.btnFallbackPreview.hidden = true;
+    this.quickPlaceBtn.hidden = false;
+
+    if (!snapshot.seedPlaced) {
+      this.statusText.textContent = '3D Preview — Tap surface to place pot';
+      this.placementCallout.hidden = false;
+      this.placementCalloutText.textContent =
+        'Optional 3D Preview (no camera). Click the studio surface or press Place Pot at Center.';
+    } else {
+      this.placementCallout.hidden = true;
+      this.statusText.textContent = this._formatStageTitle(snapshot);
+    }
+  }
+
+  _formatStageTitle(snapshot) {
+    if (snapshot.lifecycleStatus === 'PAUSED') {
+      return 'Stage: Paused';
+    }
+    if (snapshot.lifecycleStatus === 'COMPLETED') {
+      return 'Stage: Leaf Development (Complete)';
+    }
+    return `Stage: ${snapshot.stageName}`;
   }
 
   _ensureStagesBuilt(stages) {

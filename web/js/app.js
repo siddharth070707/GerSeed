@@ -2,24 +2,24 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { initJavaCore } from './java-bridge.js';
 import { buildGerSeedRig, buildStudioEnvironment } from './scene-builder.js';
+import { MarkerArManager } from './marker-ar.js';
 import { WebXrArManager } from './webxr-ar.js';
 import { UiController } from './ui-controller.js';
 
 /**
  * GerSeed Web Application Entry Point (`app.js`)
  * ---------------------------------------------------------------------------
- * Coordinates:
- * 1. The TeaVM-compiled Java core (`window.GerSeedJava`) for plant growth,
- *    soil moisture, watering physics, and procedural 3D meshes.
- * 2. Three.js WebGL2/WebGL rendering, OrbitControls, and raycast surface
- *    placement in Interactive 3D Fallback mode.
- * 3. Honest WebXR `immersive-ar` hit-testing and DOM Overlay sessions on
- *    compatible mobile browsers.
+ * Orchestrates three explicitly distinct modes over the compiled Java core:
+ * 1. `marker`  (Primary AR): `getUserMedia` live camera + AR.js Hiro pattern tracking.
+ * 2. `webxr`   (Surface AR): WebXR `immersive-ar` + `hit-test` + `dom-overlay`.
+ * 3. `preview` (Optional 3D): Camera-free Three.js OrbitControls studio preview.
  */
 
 function bootstrap() {
   const javaCore = initJavaCore();
 
+  const cameraStageEl = document.getElementById('camera-stage');
+  const videoEl = document.getElementById('ar-camera-video');
   const canvas = document.getElementById('ar-canvas');
   const overlayRoot = document.getElementById('hud-overlay');
 
@@ -36,51 +36,67 @@ function bootstrap() {
 
   const scene = new THREE.Scene();
 
-  const camera = new THREE.PerspectiveCamera(
+  // Camera used for 3D Preview and WebXR modes
+  const previewCamera = new THREE.PerspectiveCamera(
     45,
     window.innerWidth / Math.max(1, window.innerHeight),
     0.05,
     40
   );
 
-  function applyResponsiveCamera(targetX = 0, targetZ = 0) {
-    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-    const distScale = aspect < 0.75 ? 1.40 : 1.34;
-    camera.position.set(
-      targetX + 0.34 * distScale,
-      0.40 * distScale,
-      targetZ + 0.58 * distScale
-    );
-    controls.target.set(targetX, 0.175, targetZ);
-    controls.update();
-  }
+  // Calibrated projection camera driven by AR.js ArToolkitContext in Marker AR mode
+  const markerCamera = new THREE.Camera();
+  scene.add(markerCamera);
 
-  // Subtle ambient + key lighting for the studio table disc (custom plant shaders compute their own lighting)
   const hemiLight = new THREE.HemisphereLight(0xd9efe0, 0x1e2c24, 1.1);
   scene.add(hemiLight);
   const keyLight = new THREE.DirectionalLight(0xfff5e8, 1.2);
   keyLight.position.set(0.5, 1.2, 0.6);
   scene.add(keyLight);
 
-  const controls = new OrbitControls(camera, canvas);
+  const controls = new OrbitControls(previewCamera, canvas);
   controls.enableDamping = true;
   controls.dampingFactor = 0.07;
   controls.minDistance = 0.24;
   controls.maxDistance = 1.45;
   controls.maxPolarAngle = Math.PI * 0.485;
   controls.minPolarAngle = 0.12;
-  applyResponsiveCamera(0, 0);
+
+  function applyResponsivePreviewCamera(targetX = 0, targetZ = 0) {
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    const distScale = aspect < 0.75 ? 1.4 : 1.34;
+    previewCamera.position.set(
+      targetX + 0.34 * distScale,
+      0.4 * distScale,
+      targetZ + 0.58 * distScale
+    );
+    controls.target.set(targetX, 0.175, targetZ);
+    controls.update();
+  }
+  applyResponsivePreviewCamera(0, 0);
 
   const studioEnv = buildStudioEnvironment();
+  studioEnv.group.visible = false;
   scene.add(studioEnv.group);
 
   const rig = buildGerSeedRig(javaCore);
   scene.add(rig.anchorGroup);
   scene.add(rig.reticleGroup);
 
+  let activeMode = 'marker'; // Primary default mode is Camera Marker AR
   let reticleFadeAlpha = 1.0;
   let lastTimeMs = performance.now();
   let xrSupport = { supported: false, reason: 'Checking WebXR availability...' };
+  let lastCameraStatus = {
+    active: false,
+    markerVisible: false,
+    detectedOnce: false,
+    facingMode: 'user',
+    devices: [],
+    activeDeviceId: '',
+    mirrored: false,
+    error: null
+  };
 
   const ui = new UiController({
     onStart: () => javaCore.startGermination(),
@@ -90,25 +106,38 @@ function bootstrap() {
     onRestart: () => javaCore.restartGermination(),
     onToggleCutaway: (enabled) => rig.setCutawayMode(enabled),
     onQuickPlace: () => {
-      if (xrManager.isActive()) return;
+      if (activeMode !== 'preview') return;
       placePotAtFallbackPoint(new THREE.Vector3(0, 0, 0));
     },
-    onToggleAr: async () => {
-      try {
-        if (xrManager.isActive()) {
-          await xrManager.endSession();
-        } else {
-          await xrManager.startSession();
-        }
-      } catch (err) {
-        ui.setXrCapability({
-          supported: false,
-          active: false,
-          reason: `Could not start WebXR AR (${err.message}). Continuing in Interactive 3D Fallback.`
-        });
+    onRetryCamera: () => {
+      if (activeMode === 'marker') {
+        markerManager.start();
       }
+    },
+    onSwitchCamera: () => markerManager.toggleFacingMode(),
+    onSelectCameraDevice: (deviceId) => markerManager.selectDevice(deviceId),
+    onToggleMirror: (mirrored) => {
+      markerManager.setMirrored(mirrored);
+      lastCameraStatus.mirrored = mirrored;
+    },
+    onSelectMode: (targetMode) => switchMode(targetMode)
+  });
+
+  const markerManager = new MarkerArManager({
+    videoEl,
+    cameraStageEl,
+    renderer,
+    scene,
+    arCamera: markerCamera,
+    onStatusChange: (status) => {
+      lastCameraStatus = status;
+      if (activeMode === 'marker' && status.markerVisible && !javaCore.getSnapshot().seedPlaced) {
+        javaCore.setSeedPlaced(true);
+      }
+      refreshModeUi();
     }
   });
+  scene.add(markerManager.getMarkerRoot());
 
   const xrManager = new WebXrArManager({
     renderer,
@@ -119,26 +148,106 @@ function bootstrap() {
       javaCore.setSeedPlaced(true);
     },
     onSessionStart: () => {
+      activeMode = 'webxr';
       studioEnv.group.visible = false;
       controls.enabled = false;
+      mountRigOnWorldScene();
       javaCore.setSeedPlaced(false);
       rig.anchorGroup.visible = false;
       reticleFadeAlpha = 1.0;
-      ui.setXrCapability({ ...xrSupport, active: true });
+      refreshModeUi();
     },
     onSessionEnd: () => {
+      if (activeMode === 'webxr') {
+        switchMode('marker');
+      }
+    }
+  });
+
+  function mountRigOnMarker() {
+    markerManager.getPlantContainer().add(rig.anchorGroup);
+    rig.anchorGroup.position.set(0, 0, 0);
+    rig.anchorGroup.rotation.set(0, 0, 0);
+    rig.anchorGroup.scale.set(1, 1, 1);
+  }
+
+  function mountRigOnWorldScene() {
+    scene.add(rig.anchorGroup);
+    rig.anchorGroup.position.set(0, 0, 0);
+    rig.anchorGroup.rotation.set(0, 0, 0);
+    rig.anchorGroup.scale.set(1, 1, 1);
+  }
+
+  function resetRendererToViewport() {
+    const w = window.innerWidth;
+    const h = Math.max(1, window.innerHeight);
+    previewCamera.aspect = w / h;
+    previewCamera.updateProjectionMatrix();
+    renderer.setSize(w, h, false);
+  }
+
+  function refreshModeUi() {
+    ui.setModeState({
+      mode: activeMode,
+      webxrSupported: xrSupport.supported,
+      webxrReason: xrSupport.reason,
+      cameraStatus: lastCameraStatus
+    });
+  }
+
+  async function switchMode(targetMode) {
+    if (targetMode === activeMode && targetMode !== 'webxr') {
+      return;
+    }
+
+    if (xrManager.isActive() && targetMode !== 'webxr') {
+      await xrManager.endSession();
+    }
+
+    if (targetMode === 'webxr') {
+      markerManager.stop();
+      mountRigOnWorldScene();
+      try {
+        await xrManager.startSession();
+      } catch (err) {
+        xrSupport = {
+          supported: false,
+          reason: `Could not start WebXR AR (${err.message}).`
+        };
+        await switchMode('marker');
+      }
+      return;
+    }
+
+    activeMode = targetMode;
+    javaCore.restartGermination();
+    javaCore.setSeedPlaced(false);
+
+    if (targetMode === 'marker') {
+      studioEnv.group.visible = false;
+      controls.enabled = false;
+      canvas.style.cursor = 'default';
+      rig.reticleGroup.visible = false;
+      mountRigOnMarker();
+      markerManager.resetTrackingState();
+      refreshModeUi();
+      await markerManager.start();
+    } else {
+      // Optional 3D Studio Preview (non-AR)
+      markerManager.stop();
+      resetRendererToViewport();
+      mountRigOnWorldScene();
       studioEnv.group.visible = true;
       controls.enabled = true;
-      javaCore.setSeedPlaced(false);
-      rig.anchorGroup.position.set(0, 0, 0);
+      canvas.style.cursor = 'grab';
       rig.reticleGroup.position.set(0, 0, 0);
       rig.reticleGroup.rotation.set(0, 0, 0);
       rig.reticleGroup.scale.set(1, 1, 1);
       reticleFadeAlpha = 1.0;
-      applyResponsiveCamera(0, 0);
-      ui.setXrCapability({ ...xrSupport, active: false });
+      applyResponsivePreviewCamera(0, 0);
+      refreshModeUi();
     }
-  });
+  }
 
   function placePotAtFallbackPoint(point) {
     const maxR = 0.24;
@@ -149,11 +258,11 @@ function bootstrap() {
     rig.anchorGroup.position.set(px, 0, pz);
     rig.anchorGroup.rotation.set(0, 0, 0);
     rig.reticleGroup.position.set(px, 0, pz);
-    controls.target.set(px, 0.14, pz);
+    controls.target.set(px, 0.175, pz);
     javaCore.setSeedPlaced(true);
   }
 
-  // Fallback mode pointer raycasting (distinguishes tap/click from camera orbit drag)
+  // Fallback preview raycasting (distinguishes tap/click from camera orbit drag)
   const raycaster = new THREE.Raycaster();
   const pointerDownPos = { x: 0, y: 0 };
 
@@ -163,26 +272,23 @@ function bootstrap() {
   });
 
   canvas.addEventListener('pointerup', (ev) => {
-    if (xrManager.isActive()) return;
+    if (activeMode !== 'preview') return;
     const dx = ev.clientX - pointerDownPos.x;
     const dy = ev.clientY - pointerDownPos.y;
-    if (Math.hypot(dx, dy) > 6) {
-      return; // User orbited/dragged camera
-    }
+    if (Math.hypot(dx, dy) > 6) return;
 
     const rect = canvas.getBoundingClientRect();
     const ndc = new THREE.Vector2(
       ((ev.clientX - rect.left) / rect.width) * 2 - 1,
       -((ev.clientY - rect.top) / rect.height) * 2 + 1
     );
-    raycaster.setFromCamera(ndc, camera);
+    raycaster.setFromCamera(ndc, previewCamera);
     const hits = raycaster.intersectObject(studioEnv.hitTarget, false);
     if (hits.length > 0) {
       placePotAtFallbackPoint(hits[0].point);
     }
   });
 
-  // Pause active germination if tab goes to background (matches Android MainActivity.onPause)
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       const snap = javaCore.getSnapshot();
@@ -193,70 +299,85 @@ function bootstrap() {
   });
 
   window.addEventListener('resize', () => {
-    if (xrManager.isActive()) return;
-    const w = window.innerWidth;
-    const h = Math.max(1, window.innerHeight);
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-    renderer.setSize(w, h, false);
-    applyResponsiveCamera(rig.anchorGroup.position.x, rig.anchorGroup.position.z);
+    if (activeMode === 'webxr') return;
+    if (activeMode === 'marker') {
+      markerManager.resize();
+    } else {
+      resetRendererToViewport();
+      applyResponsivePreviewCamera(rig.anchorGroup.position.x, rig.anchorGroup.position.z);
+    }
   });
 
-  // Detect honest WebXR AR capability
+  // Check WebXR capability cleanly in background
   xrManager.checkSupport().then((result) => {
     xrSupport = result;
-    ui.setXrCapability({ ...result, active: xrManager.isActive() });
+    refreshModeUi();
   });
+
+  // Boot directly into Primary Marker-Tracked Camera AR mode
+  mountRigOnMarker();
+  controls.enabled = false;
+  refreshModeUi();
+  markerManager.start();
 
   // Main render & Java simulation loop
   renderer.setAnimationLoop((timeMs, xrFrame) => {
     const dt = Math.min(0.05, Math.max(0.0, (timeMs - lastTimeMs) / 1000));
     lastTimeMs = timeMs;
 
-    const arActive = xrManager.isActive();
-    if (arActive && xrFrame) {
+    if (activeMode === 'webxr' && xrFrame) {
       xrManager.updateFrame(xrFrame);
-    } else {
+    } else if (activeMode === 'marker') {
+      markerManager.update();
+    } else if (activeMode === 'preview') {
       controls.update();
     }
 
     const snapshot = javaCore.tick(dt);
     rig.syncFromJavaSnapshot(snapshot);
 
-    // Smooth reticle fade matching ArRenderer.updatePlaneFadeAlpha()
-    if (snapshot.seedPlaced) {
-      reticleFadeAlpha = Math.max(0.0, reticleFadeAlpha - dt * 1.8);
+    if (activeMode === 'marker') {
+      rig.reticleGroup.visible = false;
     } else {
-      reticleFadeAlpha = Math.min(1.0, reticleFadeAlpha + dt * 2.0);
-    }
-
-    const shouldShowReticle =
-      reticleFadeAlpha > 0.01 && (!arActive || xrManager.isSurfaceDetected());
-    rig.reticleGroup.visible = shouldShowReticle;
-    if (shouldShowReticle) {
-      const pulse = 0.96 + 0.04 * Math.sin(timeMs * 0.004);
-      if (!arActive) {
-        rig.reticleGroup.scale.set(pulse, 1, pulse);
+      if (snapshot.seedPlaced) {
+        reticleFadeAlpha = Math.max(0.0, reticleFadeAlpha - dt * 1.8);
+      } else {
+        reticleFadeAlpha = Math.min(1.0, reticleFadeAlpha + dt * 2.0);
       }
-      const { fillMat, ringMat, dotMat } = rig.reticleGroup.userData;
-      fillMat.opacity = 0.18 * reticleFadeAlpha;
-      ringMat.opacity = 0.72 * reticleFadeAlpha;
-      dotMat.opacity = 0.85 * reticleFadeAlpha;
+      const shouldShowReticle =
+        reticleFadeAlpha > 0.01 &&
+        (activeMode !== 'webxr' || xrManager.isSurfaceDetected());
+      rig.reticleGroup.visible = shouldShowReticle;
+      if (shouldShowReticle) {
+        if (activeMode === 'preview') {
+          const pulse = 0.96 + 0.04 * Math.sin(timeMs * 0.004);
+          rig.reticleGroup.scale.set(pulse, 1, pulse);
+        }
+        const { fillMat, ringMat, dotMat } = rig.reticleGroup.userData;
+        fillMat.opacity = 0.18 * reticleFadeAlpha;
+        ringMat.opacity = 0.72 * reticleFadeAlpha;
+        dotMat.opacity = 0.85 * reticleFadeAlpha;
+      }
     }
 
     ui.syncSnapshot(snapshot, {
-      arActive,
-      arSurfaceDetected: xrManager.isSurfaceDetected()
+      mode: activeMode,
+      arSurfaceDetected: xrManager.isSurfaceDetected(),
+      cameraStatus: lastCameraStatus
     });
 
-    renderer.render(scene, camera);
+    const activeCam = activeMode === 'marker' ? markerCamera : previewCamera;
+    renderer.render(scene, activeCam);
   });
 
-  // Expose debug handle for automated browser verification without altering normal gameplay
+  // Verification / debug handle
   window.__GERSEED_APP__ = {
     javaCore,
     rig,
+    markerManager,
     xrManager,
+    switchMode,
+    getMode: () => activeMode,
     placeCenter: () => placePotAtFallbackPoint(new THREE.Vector3(0, 0, 0))
   };
 }
